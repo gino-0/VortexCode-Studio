@@ -6,3 +6,5 @@ ACCESS_KEY=change-me
 # Optional: configure a Judge0 CE host. If no token is provided, the public CE host is tried.
 # JUDGE0_BASE_URL=https://your-judge0.example.com
 # JUDGE0_TOKEN=your-judge0-auth-token
+# Optional: OneCompiler API token; enables its supported remote runtimes.
+# ONECOMPILER_TOKEN=your-onecompiler-api-token

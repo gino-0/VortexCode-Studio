@@ -168,7 +168,7 @@ test('Rust engine errors identify each failed provider', async () => {
     assert.match(message, /Rust Playground: HTTP 503/);
     assert.match(message, /Piston: HTTP 401/);
     assert.match(message, /Judge0: non-JSON response \(text\/html\)/);
-    assert.match(message, /configure JUDGE0_BASE_URL and JUDGE0_TOKEN/);
+    assert.match(message, /configure ONECOMPILER_TOKEN or JUDGE0_BASE_URL and JUDGE0_TOKEN/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -208,6 +208,56 @@ test('configured Judge0 host receives its token and supports submission polling'
     assert.equal(response.status, 200);
     assert.equal((await response.json()).run.stdout, 'authenticated');
     assert.equal(poll, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('OneCompiler token routes supported languages with correct slugs, file types and stdin', async () => {
+  const originalFetch = globalThis.fetch;
+  const submissions = [];
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const value = String(url);
+      if (!value.includes('onecompiler.com/api/code/exec')) throw new Error(`Unexpected request: ${value}`);
+      assert.equal(init.headers.Authorization, 'Bearer onecompiler-token');
+      const body = JSON.parse(init.body);
+      submissions.push(body.properties);
+      return Response.json({ stdout: 'onecompiler output', stderr: '', exception: '' });
+    };
+    const runtimesResponse = await onRequest({
+      request: request('runtimes'),
+      env: { ONECOMPILER_TOKEN: 'onecompiler-token' },
+      params: { path: 'runtimes' }
+    });
+    const runtimes = await runtimesResponse.json();
+    assert.equal(runtimes.length, 14);
+
+    const cases = [
+      ['c++', 'cpp', 'cpp'], ['c', 'c', 'c'], ['java', 'java', 'java'],
+      ['rust', 'rust', 'rs'], ['go', 'go', 'go'], ['csharp', 'csharp', 'cs'],
+      ['php', 'php', 'php'], ['ruby', 'ruby', 'rb'], ['kotlin', 'kotlin', 'kt'],
+      ['swift', 'swift', 'swift'], ['bash', 'bash', 'sh'], ['lua', 'lua', 'lua'],
+      ['rscript', 'r', 'r'], ['typescript', 'typescript', 'ts']
+    ];
+    for (const [language, slug, extension] of cases) {
+      const response = await onRequest({
+        request: request('execute', {
+          language,
+          version: slug,
+          files: [{ name: `main.${extension}`, content: 'source code' }],
+          stdin: 'input'
+        }),
+        env: { ONECOMPILER_TOKEN: 'onecompiler-token' },
+        params: { path: 'execute' }
+      });
+      assert.equal(response.status, 200, language);
+      assert.equal((await response.json()).run.stdout, 'onecompiler output', language);
+    }
+    assert.deepEqual(
+      submissions.map(({ language, files, stdin }) => [language, files[0].name, stdin]),
+      cases.map(([language, slug, extension]) => [slug, `main.${extension}`, 'input'])
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

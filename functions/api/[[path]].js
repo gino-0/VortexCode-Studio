@@ -7,6 +7,22 @@ const PUBLIC_PISTON='https://emkc.org/api/v2/piston';
 const PUBLIC_JUDGE0='https://ce.judge0.com';
 const RUST_PLAYGROUND='https://play.rust-lang.org/execute';
 const WB_LANG={'c++':'C++',c:'C',java:'Java',rust:'Rust',go:'Go',csharp:'C#',php:'PHP',ruby:'Ruby',lua:'Lua',swift:'Swift',bash:'Bash script',typescript:'TypeScript',rscript:'R'};
+const ONECOMPILER_LANG={
+  'c++':{language:'cpp',extension:'cpp'},
+  c:{language:'c',extension:'c'},
+  java:{language:'java',extension:'java'},
+  rust:{language:'rust',extension:'rs'},
+  go:{language:'go',extension:'go'},
+  csharp:{language:'csharp',extension:'cs'},
+  php:{language:'php',extension:'php'},
+  ruby:{language:'ruby',extension:'rb'},
+  kotlin:{language:'kotlin',extension:'kt'},
+  swift:{language:'swift',extension:'swift'},
+  bash:{language:'bash',extension:'sh'},
+  lua:{language:'lua',extension:'lua'},
+  rscript:{language:'r',extension:'r'},
+  typescript:{language:'typescript',extension:'ts'}
+};
 const sameKey=(given,secret)=>{const e=new TextEncoder(),a=e.encode(given),b=e.encode(String(secret));let x=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)x|=(a[i]||0)^(b[i]||0);return x===0;};
 
 async function wandbox(path,d){
@@ -67,6 +83,38 @@ async function rustPlayground(code){
   return json({run:{stdout:data.stdout||'',stderr:data.stderr||'',code:data.success?0:(Number(data.code)||1),signal:null}});
 }
 
+async function oneCompiler(path,d,token){
+  if(path==='runtimes'){
+    return json(Object.entries(ONECOMPILER_LANG).map(([language,runtime])=>({
+      language,version:runtime.language,aliases:[]
+    })));
+  }
+  const runtime=ONECOMPILER_LANG[d.language];
+  if(!runtime)throw Error('language is not supported by OneCompiler');
+  const response=await fetch('https://onecompiler.com/api/code/exec',{
+    method:'POST',
+    headers:{
+      'Accept':'application/json',
+      'Content-Type':'application/json',
+      'Authorization':'Bearer '+token
+    },
+    body:JSON.stringify({properties:{
+      language:runtime.language,
+      files:[{name:'main.'+runtime.extension,content:d.files[0].content}],
+      stdin:d.stdin||''
+    }}),
+    redirect:'error',
+    signal:AbortSignal.timeout(12000)
+  });
+  const text=await response.text();
+  if(!response.ok)throw Error('HTTP '+response.status+' ('+(response.headers.get('content-type')||'unknown content type')+')');
+  let data;
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON response ('+(response.headers.get('content-type')||'unknown content type')+')');}
+  if(!data||typeof data!=='object'||!('stdout'in data||'stderr'in data||'exception'in data))throw Error('invalid OneCompiler response');
+  const stderr=[data.stderr,data.exception].filter(Boolean).join('\n');
+  return json({run:{stdout:data.stdout||'',stderr,code:stderr?1:0,signal:null}});
+}
+
 async function judge0(path,d,base=PUBLIC_JUDGE0,token=''){
   const headers={'Accept':'application/json'};
   if(token)headers['X-Auth-Token']=token;
@@ -122,9 +170,14 @@ async function judge0(path,d,base=PUBLIC_JUDGE0,token=''){
   return json({run:{stdout:data.stdout||'',stderr:(data.stderr||data.compile_output||''),code:typeof data.exit_code==='number'?data.exit_code:(data.status?.id===3?0:1),signal:null}});
 }
 
-async function addRustRuntime(response){
+async function addConfiguredRuntimes(response,env){
   const runtimes=await response.json();
   if(!Array.isArray(runtimes))throw Error('invalid runtime response');
+  if(env.ONECOMPILER_TOKEN){
+    for(const [language,runtime] of Object.entries(ONECOMPILER_LANG)){
+      if(!runtimes.some(item=>item.language===language))runtimes.push({language,version:runtime.language,aliases:[]});
+    }
+  }
   if(!runtimes.some(runtime=>runtime.language==='rust'))runtimes.push({language:'rust',version:'stable',aliases:[]});
   return json(runtimes);
 }
@@ -153,25 +206,33 @@ export async function onRequest({request,env,params}){
       try{return await rustPlayground(d.files[0].content);}
       catch(error){failures.push('Rust Playground: '+error.message);}
     }
+    if(env.ONECOMPILER_TOKEN){
+      try{
+        const response=await oneCompiler(path,d,env.ONECOMPILER_TOKEN);
+        return path==='runtimes'?await addConfiguredRuntimes(response,env):response;
+      }catch(error){failures.push('OneCompiler: '+error.message);}
+    }
     try{
       const response=await wandbox(path,d);
-      return path==='runtimes'?await addRustRuntime(response):response;
+      return path==='runtimes'?await addConfiguredRuntimes(response,env):response;
     }
     catch(error){
       failures.push('Wandbox: '+error.message);
       if(env.PISTON_TOKEN){
         try{
           const response=await piston(path,d,PUBLIC_PISTON,env.PISTON_TOKEN);
-          return path==='runtimes'?await addRustRuntime(response):response;
+          return path==='runtimes'?await addConfiguredRuntimes(response,env):response;
         }catch(error){failures.push('Piston: '+error.message);}
       }
       try{
         const response=await judge0(path,d,judge0Base,env.JUDGE0_TOKEN||'');
-        return path==='runtimes'?await addRustRuntime(response):response;
+        return path==='runtimes'?await addConfiguredRuntimes(response,env):response;
       }catch(error){
         failures.push('Judge0: '+error.message);
         if(path==='runtimes')return json([{language:'rust',version:'stable',aliases:[]}]);
-        const setup=env.JUDGE0_TOKEN?'':' Judge0 public service is unavailable; configure JUDGE0_BASE_URL and JUDGE0_TOKEN in Cloudflare Pages.';
+        const setup=env.JUDGE0_TOKEN||env.ONECOMPILER_TOKEN
+          ?' Check the configured execution provider URL and token in Cloudflare Pages.'
+          :' Public execution services are unavailable; configure ONECOMPILER_TOKEN or JUDGE0_BASE_URL and JUDGE0_TOKEN in Cloudflare Pages.';
         return json({message:'All engines failed. '+failures.join('; ')+setup},502);
       }
     }
