@@ -10,7 +10,7 @@ const sameKey=(given,secret)=>{const e=new TextEncoder(),a=e.encode(given),b=e.e
 
 async function wandbox(path,d){
   const headers={'Accept':'application/json','Content-Type':'application/json','User-Agent':'CodeForge'};
-  const get=async(url,init={})=>{const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7000),headers,...init});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+  const get=async(url,init={})=>{const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(5000),headers,...init});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
   if(path==='runtimes'){
     const list=await get(WANDBOX+'list.json');if(!Array.isArray(list))throw Error('bad list');
     const out=[];
@@ -23,6 +23,7 @@ async function wandbox(path,d){
   }
   if(!/^[\w.+-]{1,64}$/.test(d.version))return json({message:'Invalid version'},400);
   const r=await get(WANDBOX+'compile.json',{method:'POST',body:JSON.stringify({compiler:d.version,code:d.files[0].content,stdin:d.stdin||'',save:false})});
+  if(!r||typeof r!=='object'||!['status','program_output','program_error','compiler_error','program_message'].some(key=>key in r))throw Error('invalid compiler response');
   const failed=String(r.status)!=='0'&&r.compiler_error&&!r.program_message;
   return json(failed?{compile:{code:1,stderr:r.compiler_message||r.compiler_error}}:{run:{stdout:r.program_output||'',stderr:r.program_error||'',code:Number(r.status)||0,signal:r.signal||null}});
 }
@@ -32,14 +33,17 @@ async function piston(path,d,base,token=''){
   if(token)headers.Authorization='Bearer '+token;
   if(path==='execute')headers['Content-Type']='application/json';
   const url=base.replace(/\/+$/,'')+'/'+path;
-  const response=await fetch(url,{method:path==='execute'?'POST':'GET',headers,body:path==='execute'?JSON.stringify(d):undefined,redirect:'error',signal:AbortSignal.timeout(7000)});
+  const response=await fetch(url,{method:path==='execute'?'POST':'GET',headers,body:path==='execute'?JSON.stringify(d):undefined,redirect:'error',signal:AbortSignal.timeout(5000)});
   const text=await response.text();
   if(!response.ok)throw Error('HTTP '+response.status);
   let data;
   try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
+  if(path==='execute'&&(!data||typeof data!=='object'||(!data.run&&!data.compile)))throw Error('invalid execution response');
   if(path==='runtimes'){
     if(!Array.isArray(data))throw Error('bad runtime list');
-    return json(data.filter(r=>ALLOWED.has(r.language)).map(r=>({language:r.language,version:r.version,aliases:Array.isArray(r.aliases)?r.aliases:[]})));
+    const runtimes=data.filter(r=>ALLOWED.has(r.language)).map(r=>({language:r.language,version:r.version,aliases:Array.isArray(r.aliases)?r.aliases:[]}));
+    if(!runtimes.length)throw Error('no supported runtimes');
+    return json(runtimes);
   }
   return json(data,response.status);
 }
@@ -48,7 +52,19 @@ const JUDGE0_LANG={'c++':54,c:50,java:62,rust:73,go:60,csharp:51,php:68,ruby:72,
 
 async function judge0(path,d){
   if(path==='runtimes'){
-    const runtimes=Object.entries(JUDGE0_LANG).map(([language,id])=>({language,version:String(id),aliases:[]}));
+    const response=await fetch(PUBLIC_JUDGE0+'/languages',{
+      headers:{'Accept':'application/json'},
+      redirect:'error',
+      signal:AbortSignal.timeout(5000)
+    });
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const available=await response.json();
+    if(!Array.isArray(available))throw Error('bad runtime list');
+    const availableIds=new Set(available.map(runtime=>runtime?.id));
+    const runtimes=Object.entries(JUDGE0_LANG)
+      .filter(([,id])=>availableIds.has(id))
+      .map(([language,id])=>({language,version:String(id),aliases:[]}));
+    if(!runtimes.length)throw Error('no supported runtimes');
     return json(runtimes);
   }
   const id=JUDGE0_LANG[d.language];
@@ -58,25 +74,28 @@ async function judge0(path,d){
     headers:{'Accept':'application/json','Content-Type':'application/json'},
     body:JSON.stringify({language_id:id,source_code:d.files[0].content,stdin:d.stdin||''}),
     redirect:'error',
-    signal:AbortSignal.timeout(7000)
+    signal:AbortSignal.timeout(5000)
   });
   const text=await response.text();
   let data;
   try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
   if(!response.ok)throw Error('HTTP '+response.status);
+  if(!data?.token&&typeof data?.status?.id!=='number')throw Error(data?.error||data?.message||'invalid submission response');
+  if(!data.token&&(data.status.id===1||data.status.id===2))throw Error('submission token missing');
   if(data.token){
     const token=data.token;
-    const deadline=Date.now()+12000;
+    const deadline=Date.now()+9500;
     for(let attempt=0;attempt<20&&Date.now()<deadline;attempt++){
       await new Promise(resolve=>setTimeout(resolve,500));
       const result=await fetch(PUBLIC_JUDGE0+'/submissions/'+encodeURIComponent(token)+'?base64_encoded=false',{
         headers:{'Accept':'application/json'},
         redirect:'error',
-        signal:AbortSignal.timeout(Math.min(3000,Math.max(1,deadline-Date.now())))
+        signal:AbortSignal.timeout(Math.min(2500,Math.max(1,deadline-Date.now())))
       });
       const resultText=await result.text();
       try{data=JSON.parse(resultText);}catch{throw Error('non-JSON engine response');}
       if(!result.ok)throw Error('HTTP '+result.status);
+      if(typeof data?.status?.id!=='number')throw Error(data?.error||data?.message||'invalid submission response');
       if(data.status?.id!==1&&data.status?.id!==2)break;
     }
     if(data.status?.id===1||data.status?.id===2)throw Error('execution timed out');
@@ -101,12 +120,18 @@ export async function onRequest({request,env,params}){
     body=JSON.stringify({language:d.language,version:d.version,files:[{name:d.files[0].name,content:d.files[0].content}],stdin:d.stdin||'',compile_timeout:10000,run_timeout:3000});
   }
   if(!usePiston){
+    const failures=[];
     try{return await wandbox(path,d);}
-    catch(wandboxError){
+    catch(error){
+      failures.push('Wandbox: '+error.message);
       try{return await piston(path,d,PUBLIC_PISTON);}
-      catch(pistonError){
+      catch(error){
+        failures.push('Piston: '+error.message);
         try{return await judge0(path,d);}
-        catch{return json({message:'All code engines failed or timed out'},502);}
+        catch(error){
+          failures.push('Judge0: '+error.message);
+          return json({message:'All engines failed. '+failures.join('; ')},502);
+        }
       }
     }
   }
