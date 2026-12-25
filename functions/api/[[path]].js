@@ -184,9 +184,21 @@ async function addConfiguredRuntimes(response,env){
 
 export async function onRequest({request,env,params}){
   const path=Array.isArray(params.path)?params.path.join('/'):params.path;
-  if(!['runtimes','execute'].includes(path))return json({message:'Not found'},404);
-  if(request.method!==(path==='runtimes'?'GET':'POST'))return json({message:'Method not allowed'},405);
+  if(!['runtimes','execute','status'].includes(path))return json({message:'Not found'},404);
+  if(request.method!==(['runtimes','status'].includes(path)?'GET':'POST'))return json({message:'Method not allowed'},405);
   if(env.ACCESS_KEY&&!sameKey(request.headers.get('x-access-key')||'',env.ACCESS_KEY))return json({message:'Access key required'},401);
+  if(path==='status')return json({
+    commitSha:env.CF_PAGES_COMMIT_SHA||null,
+    branch:env.CF_PAGES_BRANCH||null,
+    providers:{
+      oneCompiler:Boolean(env.ONECOMPILER_TOKEN),
+      judge0Token:Boolean(env.JUDGE0_TOKEN),
+      judge0CustomUrl:Boolean(env.JUDGE0_BASE_URL),
+      pistonToken:Boolean(env.PISTON_TOKEN),
+      pistonCustomUrl:Boolean(env.PISTON_BASE_URL),
+      publicFallbacks:true
+    }
+  });
   const usePiston=Boolean(env.PISTON_BASE_URL);
   if(usePiston){try{if(new URL(env.PISTON_BASE_URL).protocol!=='https:')throw Error();}catch{return json({message:'Invalid PISTON_BASE_URL'},503);}}
   const judge0Base=(env.JUDGE0_BASE_URL||PUBLIC_JUDGE0).replace(/\/+$/,'');

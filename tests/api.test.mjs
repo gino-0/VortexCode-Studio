@@ -10,6 +10,55 @@ const request = (path, body) => new Request(`https://example.test/api/${path}`, 
   ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
 });
 
+test('status endpoint reports revision and provider configuration without secrets', async () => {
+  const response = await onRequest({
+    request: request('status'),
+    env: {
+      CF_PAGES_COMMIT_SHA: 'deployed-commit',
+      CF_PAGES_BRANCH: 'main',
+      ONECOMPILER_TOKEN: 'onecompiler-secret',
+      JUDGE0_BASE_URL: 'https://judge0.private.test',
+      JUDGE0_TOKEN: 'judge0-secret',
+      PISTON_BASE_URL: 'https://piston.private.test/api/v2',
+      PISTON_TOKEN: 'piston-secret'
+    },
+    params: { path: 'status' }
+  });
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  assert.deepEqual(JSON.parse(body), {
+    commitSha: 'deployed-commit',
+    branch: 'main',
+    providers: {
+      oneCompiler: true,
+      judge0Token: true,
+      judge0CustomUrl: true,
+      pistonToken: true,
+      pistonCustomUrl: true,
+      publicFallbacks: true
+    }
+  });
+  for (const secret of ['onecompiler-secret', 'judge0-secret', 'piston-secret', 'private.test']) {
+    assert.equal(body.includes(secret), false);
+  }
+});
+
+test('status endpoint is GET-only and obeys ACCESS_KEY', async () => {
+  const wrongMethod = await onRequest({
+    request: new Request('https://example.test/api/status', { method: 'POST' }),
+    env: {},
+    params: { path: 'status' }
+  });
+  assert.equal(wrongMethod.status, 405);
+
+  const unauthorized = await onRequest({
+    request: request('status'),
+    env: { ACCESS_KEY: 'expected' },
+    params: { path: 'status' }
+  });
+  assert.equal(unauthorized.status, 401);
+});
+
 test('Judge0 fallback lists only available languages and executes each mapping', async () => {
   const originalFetch = globalThis.fetch;
   const languageIds = [54, 50, 62, 60, 51, 68, 72, 78, 83, 46, 74, 64, 80, 63];
