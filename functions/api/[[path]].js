@@ -10,7 +10,7 @@ const sameKey=(given,secret)=>{const e=new TextEncoder(),a=e.encode(given),b=e.e
 
 async function wandbox(path,d){
   const headers={'Accept':'application/json','Content-Type':'application/json','User-Agent':'CodeForge'};
-  const get=async(url,init={})=>{const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(25000),headers,...init});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+  const get=async(url,init={})=>{const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7000),headers,...init});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
   if(path==='runtimes'){
     const list=await get(WANDBOX+'list.json');if(!Array.isArray(list))throw Error('bad list');
     const out=[];
@@ -32,7 +32,7 @@ async function piston(path,d,base,token=''){
   if(token)headers.Authorization='Bearer '+token;
   if(path==='execute')headers['Content-Type']='application/json';
   const url=base.replace(/\/+$/,'')+'/'+path;
-  const response=await fetch(url,{method:path==='execute'?'POST':'GET',headers,body:path==='execute'?JSON.stringify(d):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+  const response=await fetch(url,{method:path==='execute'?'POST':'GET',headers,body:path==='execute'?JSON.stringify(d):undefined,redirect:'error',signal:AbortSignal.timeout(7000)});
   const text=await response.text();
   if(!response.ok)throw Error('HTTP '+response.status);
   let data;
@@ -53,17 +53,34 @@ async function judge0(path,d){
   }
   const id=JUDGE0_LANG[d.language];
   if(!id)return json({message:'Unsupported engine language'},400);
-  const response=await fetch(PUBLIC_JUDGE0+'/submissions?base64_encoded=false&wait=true',{
+  const response=await fetch(PUBLIC_JUDGE0+'/submissions?base64_encoded=false',{
     method:'POST',
     headers:{'Accept':'application/json','Content-Type':'application/json'},
     body:JSON.stringify({language_id:id,source_code:d.files[0].content,stdin:d.stdin||''}),
     redirect:'error',
-    signal:AbortSignal.timeout(25000)
+    signal:AbortSignal.timeout(7000)
   });
   const text=await response.text();
   let data;
   try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
   if(!response.ok)throw Error('HTTP '+response.status);
+  if(data.token){
+    const token=data.token;
+    const deadline=Date.now()+12000;
+    for(let attempt=0;attempt<20&&Date.now()<deadline;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,500));
+      const result=await fetch(PUBLIC_JUDGE0+'/submissions/'+encodeURIComponent(token)+'?base64_encoded=false',{
+        headers:{'Accept':'application/json'},
+        redirect:'error',
+        signal:AbortSignal.timeout(Math.min(3000,Math.max(1,deadline-Date.now())))
+      });
+      const resultText=await result.text();
+      try{data=JSON.parse(resultText);}catch{throw Error('non-JSON engine response');}
+      if(!result.ok)throw Error('HTTP '+result.status);
+      if(data.status?.id!==1&&data.status?.id!==2)break;
+    }
+    if(data.status?.id===1||data.status?.id===2)throw Error('execution timed out');
+  }
   return json({run:{stdout:data.stdout||'',stderr:(data.stderr||data.compile_output||''),code:typeof data.exit_code==='number'?data.exit_code:(data.status?.id===3?0:1),signal:null}});
 }
 
@@ -97,7 +114,7 @@ export async function onRequest({request,env,params}){
     const headers={'Accept':'application/json'};
     if(env.PISTON_TOKEN)headers.Authorization='Bearer '+env.PISTON_TOKEN;
     if(body)headers['Content-Type']='application/json';
-    const response=await fetch(env.PISTON_BASE_URL.replace(/\/+$/,'')+'/'+path,{method:request.method,headers,body,redirect:'error',signal:AbortSignal.timeout(25000)});
+    const response=await fetch(env.PISTON_BASE_URL.replace(/\/+$/,'')+'/'+path,{method:request.method,headers,body,redirect:'error',signal:AbortSignal.timeout(7000)});
     const data=await response.text();
     try{JSON.parse(data);}catch{return json({message:'Engine returned a non-JSON response'},502);}
     return new Response(data,{status:response.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
