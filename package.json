@@ -1,0 +1,9 @@
+{
+  "name": "codeforge-connected",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev . --compatibility-date=2026-12-01",
+    "deploy": "wrangler pages deploy . --project-name=codeforge"
+  },
+  "devDependencies": { "wrangler": "^4" }
+}

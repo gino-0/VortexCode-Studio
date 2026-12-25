@@ -1,0 +1,5 @@
+# ACCESS_KEY is required for the free Wandbox engine and recommended always.
+ACCESS_KEY=change-me
+# Optional: your own Piston (without /execute). Leave out to use Wandbox.
+# PISTON_BASE_URL=https://engine.example.com/api/v2
+# PISTON_TOKEN=optional-bearer-token

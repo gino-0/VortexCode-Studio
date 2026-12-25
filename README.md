@@ -1,0 +1,22 @@
+# CodeForge Connected
+
+بيشتغل في المتصفح من غير سيرفر: JavaScript وPython وSQL (SQLite) وHTML وCSS، وXML (فحص صلاحية). باقي اللغات (C++ وJava وRust وGo وC# وPHP وRuby وغيرها) بتشتغل عبر محرك خارجي.
+
+## النشر على Cloudflare Pages (مجاني)
+1. ارفع الملفات على GitHub (index.html و functions/ في الجذر).
+2. Cloudflare ← Workers & Pages ← Create ← Pages ← Connect to Git. Framework: None، Build command فاضي، Output directory: `.`
+3. Settings ← Variables and Secrets، أضف `ACCESS_KEY` (Secret) = كلمة سر طويلة.
+4. Redeploy، وبعدها اضغط «تحديث اللغات المتاحة على السيرفر» (الموقع هيطلب كلمة السر).
+
+بديل: `npm i` ثم `npx wrangler login` ثم `npm run deploy`. محليًا: انسخ `.dev.vars.example` إلى `.dev.vars` ثم `npm run dev`. رفع index.html أو ZIP كملفات ثابتة مش كفاية.
+
+## المحرك الخارجي
+- **من غير `PISTON_BASE_URL`**: الـ Function بتستخدم Wandbox (خدمة عامة مجانية). مفيش ضمان إنها تفضل شغالة أو من غير حدود، واللغات المتاحة بتتحدد من عندها. للاستخدام الشخصي بس، والكود بيتبعت لطرف تاني، فمتكتبش أسرار. محتاجة `ACCESS_KEY`.
+- **مع `PISTON_BASE_URL`**: بتستخدم Piston بتاعك، مثل `https://engine.example.com/api/v2` (محتاج VPS فيه Docker). Piston العام على emkc.org محتاج تصريح من 15 فبراير 2026.
+
+## أمان
+- `ACCESS_KEY` لازم قبل مشاركة الرابط. أضف Rate Limiting من Cloudflare على `/api/execute`.
+- حدود الكود: 60 ألف حرف، والمدخلات 10 آلاف.
+
+## التحقق
+اتفحص بمحاكاة: صياغة الكود، وسلوك الـ Function مع Piston ومع Wandbox بردود وهمية. لم يُجرَّب مع المحركات الحقيقية ولا مع Pyodide وsql.js في متصفح، ولا نشر فعلي.
