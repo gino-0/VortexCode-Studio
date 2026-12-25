@@ -171,7 +171,8 @@ export async function onRequest({request,env,params}){
       }catch(error){
         failures.push('Judge0: '+error.message);
         if(path==='runtimes')return json([{language:'rust',version:'stable',aliases:[]}]);
-        return json({message:'All engines failed. '+failures.join('; ')},502);
+        const setup=env.JUDGE0_TOKEN?'':' Judge0 public service is unavailable; configure JUDGE0_BASE_URL and JUDGE0_TOKEN in Cloudflare Pages.';
+        return json({message:'All engines failed. '+failures.join('; ')+setup},502);
       }
     }
   }

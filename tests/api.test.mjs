@@ -168,6 +168,7 @@ test('Rust engine errors identify each failed provider', async () => {
     assert.match(message, /Rust Playground: HTTP 503/);
     assert.match(message, /Piston: HTTP 401/);
     assert.match(message, /Judge0: non-JSON response \(text\/html\)/);
+    assert.match(message, /configure JUDGE0_BASE_URL and JUDGE0_TOKEN/);
   } finally {
     globalThis.fetch = originalFetch;
   }
