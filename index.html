@@ -28,7 +28,7 @@ async function refresh(){
 async function runRemote(){
  const rt=remote.get(current),code=$('code').value;if(!rt||!code.trim()){$('out').textContent='اكتب كودًا أولًا.';return;}
  const controller=new AbortController();request=controller;$('run').disabled=true;$('stop').disabled=false;$('status').textContent='جارٍ التشغيل…';$('out').textContent='';
- const timeout=setTimeout(()=>controller.abort(),30000);
+ const timeout=setTimeout(()=>controller.abort(),45000);
  try{const res=await api('/api/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:names[current]||current,version:rt.version,files:[{name:(current==='java'?'Main.':'main.')+samples[current][0],content:code}],stdin:$('stdin').value}),signal:controller.signal});
  const data=await res.json();if(!res.ok)throw Error(data.message||'HTTP '+res.status);
  if(request!==controller)return;

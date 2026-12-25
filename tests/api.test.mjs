@@ -12,8 +12,9 @@ const request = (path, body) => new Request(`https://example.test/api/${path}`, 
 
 test('Judge0 fallback lists only available languages and executes each mapping', async () => {
   const originalFetch = globalThis.fetch;
-  const languageIds = [54, 50, 62, 73, 60, 51, 68, 72, 78, 83, 46, 74, 64, 80, 63];
+  const languageIds = [54, 50, 62, 60, 51, 68, 72, 78, 83, 46, 74, 64, 80, 63];
   const submittedIds = [];
+  let rustRequest;
   try {
     globalThis.fetch = async (url, init = {}) => {
       const value = String(url);
@@ -21,6 +22,10 @@ test('Judge0 fallback lists only available languages and executes each mapping',
       if (value.endsWith('/runtimes')) return Response.json([]);
       if (value.includes('emkc.org')) return new Response('{}', { status: 503 });
       if (value.endsWith('/languages')) return Response.json([{ id: 54 }, { id: 63 }]);
+      if (value.includes('play.rust-lang.org/execute')) {
+        rustRequest = JSON.parse(init.body);
+        return Response.json({ success: true, stdout: 'ok', stderr: '', code: 0 });
+      }
       if (value.endsWith('/submissions?base64_encoded=false')) {
         submittedIds.push(JSON.parse(init.body || '{}').language_id);
         return Response.json({ status: { id: 3 }, stdout: 'ok', exit_code: 0 });
@@ -33,7 +38,7 @@ test('Judge0 fallback lists only available languages and executes each mapping',
       env: {},
       params: { path: 'runtimes' }
     });
-    assert.deepEqual((await runtimesResponse.json()).map(runtime => runtime.language), ['c++', 'dart']);
+    assert.deepEqual((await runtimesResponse.json()).map(runtime => runtime.language), ['c++', 'dart', 'rust']);
 
     for (const [language, id] of Object.entries({
       'c++': 54, c: 50, java: 62, rust: 73, go: 60, csharp: 51, php: 68, ruby: 72,
@@ -53,6 +58,9 @@ test('Judge0 fallback lists only available languages and executes each mapping',
     }
 
     assert.deepEqual(submittedIds, languageIds);
+    assert.equal(rustRequest.channel, 'stable');
+    assert.equal(rustRequest.edition, '2021');
+    assert.match(rustRequest.code, /print/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -86,6 +94,77 @@ test('Judge0 fallback polls queued submissions until they finish', async () => {
     assert.equal(response.status, 200);
     assert.equal((await response.json()).run.stdout, 'complete');
     assert.equal(polls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Rust with stdin skips the Playground and preserves input on Judge0', async () => {
+  const originalFetch = globalThis.fetch;
+  let rustPlaygroundCalled = false;
+  let submittedInput;
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const value = String(url);
+      if (value.includes('wandbox.org') || value.includes('emkc.org')) return new Response('{}', { status: 503 });
+      if (value.includes('play.rust-lang.org')) {
+        rustPlaygroundCalled = true;
+        return Response.json({ success: true, stdout: '', stderr: '', code: 0 });
+      }
+      if (value.endsWith('/submissions?base64_encoded=false')) {
+        submittedInput = JSON.parse(init.body).stdin;
+        return Response.json({ status: { id: 3 }, stdout: 'stdin received', exit_code: 0 });
+      }
+      throw new Error(`Unexpected request: ${value}`);
+    };
+    const response = await onRequest({
+      request: request('execute', {
+        language: 'rust',
+        version: 'stable',
+        files: [{ name: 'main.rs', content: 'fn main() {}' }],
+        stdin: 'input'
+      }),
+      env: {},
+      params: { path: 'execute' }
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).run.stdout, 'stdin received');
+    assert.equal(rustPlaygroundCalled, false);
+    assert.equal(submittedInput, 'input');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Rust engine errors identify each failed provider', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async url => {
+      const value = String(url);
+      if (value.includes('play.rust-lang.org')) return new Response('{}', { status: 503 });
+      if (value.includes('wandbox.org')) return new Response('{}', { status: 503 });
+      if (value.includes('emkc.org')) return new Response('{}', { status: 401 });
+      if (value.includes('ce.judge0.com')) {
+        return new Response('<html>blocked</html>', {
+          headers: { 'content-type': 'text/html' }
+        });
+      }
+      throw new Error(`Unexpected request: ${value}`);
+    };
+    const response = await onRequest({
+      request: request('execute', {
+        language: 'rust',
+        version: 'stable',
+        files: [{ name: 'main.rs', content: 'fn main() {}' }]
+      }),
+      env: {},
+      params: { path: 'execute' }
+    });
+    assert.equal(response.status, 502);
+    const { message } = await response.json();
+    assert.match(message, /Rust Playground: HTTP 503/);
+    assert.match(message, /Piston: HTTP 401/);
+    assert.match(message, /Judge0: non-JSON response \(text\/html\)/);
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -5,6 +5,7 @@ const ALLOWED=new Set(['c++','c','java','rust','go','csharp','php','ruby','kotli
 const WANDBOX='https://wandbox.org/api/';
 const PUBLIC_PISTON='https://emkc.org/api/v2/piston';
 const PUBLIC_JUDGE0='https://ce.judge0.com';
+const RUST_PLAYGROUND='https://play.rust-lang.org/execute';
 const WB_LANG={'c++':'C++',c:'C',java:'Java',rust:'Rust',go:'Go',csharp:'C#',php:'PHP',ruby:'Ruby',lua:'Lua',swift:'Swift',bash:'Bash script',typescript:'TypeScript',rscript:'R'};
 const sameKey=(given,secret)=>{const e=new TextEncoder(),a=e.encode(given),b=e.encode(String(secret));let x=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)x|=(a[i]||0)^(b[i]||0);return x===0;};
 
@@ -37,7 +38,7 @@ async function piston(path,d,base,token=''){
   const text=await response.text();
   if(!response.ok)throw Error('HTTP '+response.status);
   let data;
-  try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON response ('+(response.headers.get('content-type')||'unknown content type')+')');}
   if(path==='execute'&&(!data||typeof data!=='object'||(!data.run&&!data.compile)))throw Error('invalid execution response');
   if(path==='runtimes'){
     if(!Array.isArray(data))throw Error('bad runtime list');
@@ -49,6 +50,22 @@ async function piston(path,d,base,token=''){
 }
 
 const JUDGE0_LANG={'c++':54,c:50,java:62,rust:73,go:60,csharp:51,php:68,ruby:72,kotlin:78,swift:83,bash:46,typescript:74,lua:64,rscript:80,dart:63};
+
+async function rustPlayground(code){
+  const response=await fetch(RUST_PLAYGROUND,{
+    method:'POST',
+    headers:{'Accept':'application/json','Content-Type':'application/json'},
+    body:JSON.stringify({channel:'stable',mode:'debug',edition:'2021',crateType:'bin',tests:false,code}),
+    redirect:'error',
+    signal:AbortSignal.timeout(8000)
+  });
+  const text=await response.text();
+  if(!response.ok)throw Error('HTTP '+response.status+' ('+(response.headers.get('content-type')||'unknown content type')+')');
+  let data;
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON response ('+(response.headers.get('content-type')||'unknown content type')+')');}
+  if(!data||typeof data!=='object'||typeof data.success!=='boolean')throw Error('invalid Rust Playground response');
+  return json({run:{stdout:data.stdout||'',stderr:data.stderr||'',code:data.success?0:(Number(data.code)||1),signal:null}});
+}
 
 async function judge0(path,d){
   if(path==='runtimes'){
@@ -77,9 +94,9 @@ async function judge0(path,d){
     signal:AbortSignal.timeout(5000)
   });
   const text=await response.text();
+  if(!response.ok)throw Error('HTTP '+response.status+' ('+(response.headers.get('content-type')||'unknown content type')+')');
   let data;
-  try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
-  if(!response.ok)throw Error('HTTP '+response.status);
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON response ('+(response.headers.get('content-type')||'unknown content type')+')');}
   if(!data?.token&&typeof data?.status?.id!=='number')throw Error(data?.error||data?.message||'invalid submission response');
   if(!data.token&&(data.status.id===1||data.status.id===2))throw Error('submission token missing');
   if(data.token){
@@ -103,6 +120,13 @@ async function judge0(path,d){
   return json({run:{stdout:data.stdout||'',stderr:(data.stderr||data.compile_output||''),code:typeof data.exit_code==='number'?data.exit_code:(data.status?.id===3?0:1),signal:null}});
 }
 
+async function addRustRuntime(response){
+  const runtimes=await response.json();
+  if(!Array.isArray(runtimes))throw Error('invalid runtime response');
+  if(!runtimes.some(runtime=>runtime.language==='rust'))runtimes.push({language:'rust',version:'stable',aliases:[]});
+  return json(runtimes);
+}
+
 export async function onRequest({request,env,params}){
   const path=Array.isArray(params.path)?params.path.join('/'):params.path;
   if(!['runtimes','execute'].includes(path))return json({message:'Not found'},404);
@@ -121,15 +145,29 @@ export async function onRequest({request,env,params}){
   }
   if(!usePiston){
     const failures=[];
-    try{return await wandbox(path,d);}
+    if(path==='execute'&&d.language==='rust'&&!(d.stdin||'').trim()){
+      try{return await rustPlayground(d.files[0].content);}
+      catch(error){failures.push('Rust Playground: '+error.message);}
+    }
+    try{
+      const response=await wandbox(path,d);
+      return path==='runtimes'?await addRustRuntime(response):response;
+    }
     catch(error){
       failures.push('Wandbox: '+error.message);
-      try{return await piston(path,d,PUBLIC_PISTON);}
+      try{
+        const response=await piston(path,d,PUBLIC_PISTON);
+        return path==='runtimes'?await addRustRuntime(response):response;
+      }
       catch(error){
         failures.push('Piston: '+error.message);
-        try{return await judge0(path,d);}
+        try{
+          const response=await judge0(path,d);
+          return path==='runtimes'?await addRustRuntime(response):response;
+        }
         catch(error){
           failures.push('Judge0: '+error.message);
+          if(path==='runtimes')return json([{language:'rust',version:'stable',aliases:[]}]);
           return json({message:'All engines failed. '+failures.join('; ')},502);
         }
       }
