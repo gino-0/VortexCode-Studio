@@ -1,5 +1,5 @@
 // Cloudflare Pages Function: /api/runtimes and /api/execute
-// Engine: your own Piston (PISTON_BASE_URL) or, if it is not set, the free public Wandbox (needs ACCESS_KEY).
+// Engine: your own Piston (PISTON_BASE_URL) or, if it is not set, the free public Wandbox.
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const ALLOWED=new Set(['c++','c','java','rust','go','csharp','php','ruby','kotlin','swift','bash','typescript','lua','rscript','dart']);
 const WANDBOX='https://wandbox.org/api/';
@@ -31,7 +31,6 @@ export async function onRequest({request,env,params}){
   if(request.method!==(path==='runtimes'?'GET':'POST'))return json({message:'Method not allowed'},405);
   if(env.ACCESS_KEY&&!sameKey(request.headers.get('x-access-key')||'',env.ACCESS_KEY))return json({message:'Access key required'},401);
   const usePiston=Boolean(env.PISTON_BASE_URL);
-  if(!usePiston&&!env.ACCESS_KEY)return json({message:'Set PISTON_BASE_URL (your own Piston) or ACCESS_KEY (free Wandbox engine)'},503);
   if(usePiston){try{if(new URL(env.PISTON_BASE_URL).protocol!=='https:')throw Error();}catch{return json({message:'Invalid PISTON_BASE_URL'},503);}}
   let d,body;
   if(path==='execute'){

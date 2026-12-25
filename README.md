@@ -5,17 +5,17 @@
 ## النشر على Cloudflare Pages (مجاني)
 1. ارفع الملفات على GitHub (index.html و functions/ في الجذر).
 2. Cloudflare ← Workers & Pages ← Create ← Pages ← Connect to Git. Framework: None، Build command فاضي، Output directory: `.`
-3. Settings ← Variables and Secrets، أضف `ACCESS_KEY` (Secret) = كلمة سر طويلة.
+3. اختياريًا: في Settings ← Variables and Secrets، أضف `ACCESS_KEY` (Secret) = كلمة سر طويلة لحماية الـAPI.
 4. Redeploy، وبعدها اضغط «تحديث اللغات المتاحة على السيرفر» (الموقع هيطلب كلمة السر).
 
 بديل: `npm i` ثم `npx wrangler login` ثم `npm run deploy`. محليًا: انسخ `.dev.vars.example` إلى `.dev.vars` ثم `npm run dev`. رفع index.html أو ZIP كملفات ثابتة مش كفاية.
 
 ## المحرك الخارجي
-- **من غير `PISTON_BASE_URL`**: الـ Function بتستخدم Wandbox (خدمة عامة مجانية). مفيش ضمان إنها تفضل شغالة أو من غير حدود، واللغات المتاحة بتتحدد من عندها. للاستخدام الشخصي بس، والكود بيتبعت لطرف تاني، فمتكتبش أسرار. محتاجة `ACCESS_KEY`.
+- **من غير `PISTON_BASE_URL`**: الـ Function بتستخدم Wandbox (خدمة عامة مجانية). مفيش ضمان إنها تفضل شغالة أو من غير حدود، واللغات المتاحة بتتحدد من عندها. للاستخدام الشخصي بس، والكود بيتبعت لطرف تاني، فمتكتبش أسرار. لا تحتاج إعدادًا افتراضيًا؛ أضف `ACCESS_KEY` اختياريًا لحماية المسارات.
 - **مع `PISTON_BASE_URL`**: بتستخدم Piston بتاعك، مثل `https://engine.example.com/api/v2` (محتاج VPS فيه Docker). Piston العام على emkc.org محتاج تصريح من 15 فبراير 2026.
 
 ## أمان
-- `ACCESS_KEY` لازم قبل مشاركة الرابط. أضف Rate Limiting من Cloudflare على `/api/execute`.
+- يُفضّل إضافة `ACCESS_KEY` قبل مشاركة الرابط. أضف Rate Limiting من Cloudflare على `/api/execute`.
 - حدود الكود: 60 ألف حرف، والمدخلات 10 آلاف.
 
 ## التحقق

@@ -1,4 +1,4 @@
-# ACCESS_KEY is required for the free Wandbox engine and recommended always.
+# Optional: protect Wandbox/Piston API routes. Leave unset for public Wandbox access.
 ACCESS_KEY=change-me
 # Optional: your own Piston (without /execute). Leave out to use Wandbox.
 # PISTON_BASE_URL=https://engine.example.com/api/v2
