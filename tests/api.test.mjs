@@ -139,12 +139,15 @@ test('Rust with stdin skips the Playground and preserves input on Judge0', async
 test('Rust engine errors identify each failed provider', async () => {
   const originalFetch = globalThis.fetch;
   try {
-    globalThis.fetch = async url => {
+    globalThis.fetch = async (url, init = {}) => {
       const value = String(url);
       if (value.includes('play.rust-lang.org')) return new Response('{}', { status: 503 });
       if (value.includes('wandbox.org')) return new Response('{}', { status: 503 });
-      if (value.includes('emkc.org')) return new Response('{}', { status: 401 });
-      if (value.includes('ce.judge0.com')) {
+      if (value.includes('emkc.org')) {
+        assert.equal(init.headers.Authorization, 'Bearer test-piston-token');
+        return new Response('{}', { status: 401 });
+      }
+      if (value.includes('ce.judge0.test')) {
         return new Response('<html>blocked</html>', {
           headers: { 'content-type': 'text/html' }
         });
@@ -157,7 +160,7 @@ test('Rust engine errors identify each failed provider', async () => {
         version: 'stable',
         files: [{ name: 'main.rs', content: 'fn main() {}' }]
       }),
-      env: {},
+      env: { PISTON_TOKEN: 'test-piston-token', JUDGE0_BASE_URL: 'https://ce.judge0.test' },
       params: { path: 'execute' }
     });
     assert.equal(response.status, 502);
@@ -165,6 +168,45 @@ test('Rust engine errors identify each failed provider', async () => {
     assert.match(message, /Rust Playground: HTTP 503/);
     assert.match(message, /Piston: HTTP 401/);
     assert.match(message, /Judge0: non-JSON response \(text\/html\)/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('configured Judge0 host receives its token and supports submission polling', async () => {
+  const originalFetch = globalThis.fetch;
+  let poll = 0;
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const value = String(url);
+      if (value.includes('wandbox.org')) return new Response('{}', { status: 503 });
+      if (value.includes('custom-judge0.test')) {
+        assert.equal(init.headers['X-Auth-Token'], 'secret-token');
+        if (value.endsWith('/submissions?base64_encoded=false')) return Response.json({ token: 'job-1' });
+        if (value.includes('/submissions/job-1?')) {
+          poll++;
+          return Response.json(poll === 1
+            ? { status: { id: 2 } }
+            : { status: { id: 3 }, stdout: 'authenticated', exit_code: 0 });
+        }
+      }
+      throw new Error(`Unexpected request: ${value}`);
+    };
+    const response = await onRequest({
+      request: request('execute', {
+        language: 'csharp',
+        version: '51',
+        files: [{ name: 'Main.cs', content: 'class Main {}' }]
+      }),
+      env: {
+        JUDGE0_BASE_URL: 'https://custom-judge0.test',
+        JUDGE0_TOKEN: 'secret-token'
+      },
+      params: { path: 'execute' }
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).run.stdout, 'authenticated');
+    assert.equal(poll, 2);
   } finally {
     globalThis.fetch = originalFetch;
   }

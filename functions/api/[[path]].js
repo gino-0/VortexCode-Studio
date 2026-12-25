@@ -67,10 +67,12 @@ async function rustPlayground(code){
   return json({run:{stdout:data.stdout||'',stderr:data.stderr||'',code:data.success?0:(Number(data.code)||1),signal:null}});
 }
 
-async function judge0(path,d){
+async function judge0(path,d,base=PUBLIC_JUDGE0,token=''){
+  const headers={'Accept':'application/json'};
+  if(token)headers['X-Auth-Token']=token;
   if(path==='runtimes'){
-    const response=await fetch(PUBLIC_JUDGE0+'/languages',{
-      headers:{'Accept':'application/json'},
+    const response=await fetch(base+'/languages',{
+      headers,
       redirect:'error',
       signal:AbortSignal.timeout(5000)
     });
@@ -86,9 +88,9 @@ async function judge0(path,d){
   }
   const id=JUDGE0_LANG[d.language];
   if(!id)return json({message:'Unsupported engine language'},400);
-  const response=await fetch(PUBLIC_JUDGE0+'/submissions?base64_encoded=false',{
+  const response=await fetch(base+'/submissions?base64_encoded=false',{
     method:'POST',
-    headers:{'Accept':'application/json','Content-Type':'application/json'},
+    headers:{...headers,'Content-Type':'application/json'},
     body:JSON.stringify({language_id:id,source_code:d.files[0].content,stdin:d.stdin||''}),
     redirect:'error',
     signal:AbortSignal.timeout(5000)
@@ -104,8 +106,8 @@ async function judge0(path,d){
     const deadline=Date.now()+9500;
     for(let attempt=0;attempt<20&&Date.now()<deadline;attempt++){
       await new Promise(resolve=>setTimeout(resolve,500));
-      const result=await fetch(PUBLIC_JUDGE0+'/submissions/'+encodeURIComponent(token)+'?base64_encoded=false',{
-        headers:{'Accept':'application/json'},
+      const result=await fetch(base+'/submissions/'+encodeURIComponent(token)+'?base64_encoded=false',{
+        headers,
         redirect:'error',
         signal:AbortSignal.timeout(Math.min(2500,Math.max(1,deadline-Date.now())))
       });
@@ -134,6 +136,8 @@ export async function onRequest({request,env,params}){
   if(env.ACCESS_KEY&&!sameKey(request.headers.get('x-access-key')||'',env.ACCESS_KEY))return json({message:'Access key required'},401);
   const usePiston=Boolean(env.PISTON_BASE_URL);
   if(usePiston){try{if(new URL(env.PISTON_BASE_URL).protocol!=='https:')throw Error();}catch{return json({message:'Invalid PISTON_BASE_URL'},503);}}
+  const judge0Base=(env.JUDGE0_BASE_URL||PUBLIC_JUDGE0).replace(/\/+$/,'');
+  try{if(new URL(judge0Base).protocol!=='https:')throw Error();}catch{return json({message:'Invalid JUDGE0_BASE_URL'},503);}
   let d,body;
   if(path==='execute'){
     const raw=await request.text();if(raw.length>100000)return json({message:'Request too large'},413);
@@ -155,21 +159,19 @@ export async function onRequest({request,env,params}){
     }
     catch(error){
       failures.push('Wandbox: '+error.message);
-      try{
-        const response=await piston(path,d,PUBLIC_PISTON);
-        return path==='runtimes'?await addRustRuntime(response):response;
-      }
-      catch(error){
-        failures.push('Piston: '+error.message);
+      if(env.PISTON_TOKEN){
         try{
-          const response=await judge0(path,d);
+          const response=await piston(path,d,PUBLIC_PISTON,env.PISTON_TOKEN);
           return path==='runtimes'?await addRustRuntime(response):response;
-        }
-        catch(error){
-          failures.push('Judge0: '+error.message);
-          if(path==='runtimes')return json([{language:'rust',version:'stable',aliases:[]}]);
-          return json({message:'All engines failed. '+failures.join('; ')},502);
-        }
+        }catch(error){failures.push('Piston: '+error.message);}
+      }
+      try{
+        const response=await judge0(path,d,judge0Base,env.JUDGE0_TOKEN||'');
+        return path==='runtimes'?await addRustRuntime(response):response;
+      }catch(error){
+        failures.push('Judge0: '+error.message);
+        if(path==='runtimes')return json([{language:'rust',version:'stable',aliases:[]}]);
+        return json({message:'All engines failed. '+failures.join('; ')},502);
       }
     }
   }

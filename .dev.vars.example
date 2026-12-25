@@ -1,5 +1,8 @@
-# Optional: protect Wandbox/Piston API routes. Leave unset for public Wandbox access.
+# Optional: protect this site's API routes.
 ACCESS_KEY=change-me
-# Optional: your own Piston (without /execute). Leave out to use Wandbox.
+# Optional: your own Piston (without /execute).
 # PISTON_BASE_URL=https://engine.example.com/api/v2
 # PISTON_TOKEN=optional-bearer-token
+# Optional: configure a Judge0 CE host. If no token is provided, the public CE host is tried.
+# JUDGE0_BASE_URL=https://your-judge0.example.com
+# JUDGE0_TOKEN=your-judge0-auth-token

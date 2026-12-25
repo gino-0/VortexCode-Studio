@@ -11,7 +11,7 @@
 بديل: `npm i` ثم `npx wrangler login` ثم `npm run deploy`. محليًا: انسخ `.dev.vars.example` إلى `.dev.vars` ثم `npm run dev`. رفع index.html أو ZIP كملفات ثابتة مش كفاية.
 
 ## المحرك الخارجي
-- **من غير `PISTON_BASE_URL`**: Rust يشتغل مباشرة عبر Rust Playground، وباقي اللغات تجرب Wandbox ثم Piston العام ثم Judge0 العام تلقائيًا. لغات Judge0 تُعرض فقط إذا أعلنها الخادم. لا تحتاج إعدادًا افتراضيًا؛ أضف `ACCESS_KEY` اختياريًا لحماية المسارات. لا تكتب أسرارًا لأن الكود قد يُرسل لمحرك خارجي.
+- **من غير `PISTON_BASE_URL`**: Rust يشتغل مباشرة عبر Rust Playground، وباقي اللغات تجرب Wandbox ثم Judge0. Piston العام لا يُستخدم إلا إذا ضبطت `PISTON_TOKEN` لأنه قد يرفض الطلبات بدون اعتماد. Judge0 العام قد يكون محدودًا أو متوقفًا؛ للاعتمادية أضف `JUDGE0_BASE_URL` و`JUDGE0_TOKEN` من إعدادات Cloudflare Pages (الـToken Secret)، أو استخدم Piston خاصًا عبر `PISTON_BASE_URL` و`PISTON_TOKEN`. لغات Judge0 تُعرض فقط إذا أعلنها الخادم. أضف `ACCESS_KEY` اختياريًا لحماية موقعك، ولا تكتب أسرارًا في الكود الذي تشغّله.
 - **مع `PISTON_BASE_URL`**: بتستخدم Piston بتاعك، مثل `https://engine.example.com/api/v2` (محتاج VPS فيه Docker). Piston العام على emkc.org محتاج تصريح من 15 فبراير 2026.
 
 ## أمان
