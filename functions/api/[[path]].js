@@ -3,6 +3,8 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const ALLOWED=new Set(['c++','c','java','rust','go','csharp','php','ruby','kotlin','swift','bash','typescript','lua','rscript','dart']);
 const WANDBOX='https://wandbox.org/api/';
+const PUBLIC_PISTON='https://emkc.org/api/v2/piston';
+const PUBLIC_JUDGE0='https://ce.judge0.com';
 const WB_LANG={'c++':'C++',c:'C',java:'Java',rust:'Rust',go:'Go',csharp:'C#',php:'PHP',ruby:'Ruby',lua:'Lua',swift:'Swift',bash:'Bash script',typescript:'TypeScript',rscript:'R'};
 const sameKey=(given,secret)=>{const e=new TextEncoder(),a=e.encode(given),b=e.encode(String(secret));let x=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)x|=(a[i]||0)^(b[i]||0);return x===0;};
 
@@ -25,6 +27,46 @@ async function wandbox(path,d){
   return json(failed?{compile:{code:1,stderr:r.compiler_message||r.compiler_error}}:{run:{stdout:r.program_output||'',stderr:r.program_error||'',code:Number(r.status)||0,signal:r.signal||null}});
 }
 
+async function piston(path,d,base,token=''){
+  const headers={'Accept':'application/json'};
+  if(token)headers.Authorization='Bearer '+token;
+  if(path==='execute')headers['Content-Type']='application/json';
+  const url=base.replace(/\/+$/,'')+'/'+path;
+  const response=await fetch(url,{method:path==='execute'?'POST':'GET',headers,body:path==='execute'?JSON.stringify(d):undefined,redirect:'error',signal:AbortSignal.timeout(25000)});
+  const text=await response.text();
+  if(!response.ok)throw Error('HTTP '+response.status);
+  let data;
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
+  if(path==='runtimes'){
+    if(!Array.isArray(data))throw Error('bad runtime list');
+    return json(data.filter(r=>ALLOWED.has(r.language)).map(r=>({language:r.language,version:r.version,aliases:Array.isArray(r.aliases)?r.aliases:[]})));
+  }
+  return json(data,response.status);
+}
+
+const JUDGE0_LANG={'c++':54,c:50,java:62,rust:73,go:60,csharp:51,php:68,ruby:72,kotlin:78,swift:83,bash:46,typescript:74,lua:64,rscript:80,dart:63};
+
+async function judge0(path,d){
+  if(path==='runtimes'){
+    const runtimes=Object.entries(JUDGE0_LANG).map(([language,id])=>({language,version:String(id),aliases:[]}));
+    return json(runtimes);
+  }
+  const id=JUDGE0_LANG[d.language];
+  if(!id)return json({message:'Unsupported engine language'},400);
+  const response=await fetch(PUBLIC_JUDGE0+'/submissions?base64_encoded=false&wait=true',{
+    method:'POST',
+    headers:{'Accept':'application/json','Content-Type':'application/json'},
+    body:JSON.stringify({language_id:id,source_code:d.files[0].content,stdin:d.stdin||''}),
+    redirect:'error',
+    signal:AbortSignal.timeout(25000)
+  });
+  const text=await response.text();
+  let data;
+  try{data=JSON.parse(text);}catch{throw Error('non-JSON engine response');}
+  if(!response.ok)throw Error('HTTP '+response.status);
+  return json({run:{stdout:data.stdout||'',stderr:(data.stderr||data.compile_output||''),code:typeof data.exit_code==='number'?data.exit_code:(data.status?.id===3?0:1),signal:null}});
+}
+
 export async function onRequest({request,env,params}){
   const path=Array.isArray(params.path)?params.path.join('/'):params.path;
   if(!['runtimes','execute'].includes(path))return json({message:'Not found'},404);
@@ -41,8 +83,17 @@ export async function onRequest({request,env,params}){
     if(!ALLOWED.has(d.language))return json({message:'Unsupported language'},400);
     body=JSON.stringify({language:d.language,version:d.version,files:[{name:d.files[0].name,content:d.files[0].content}],stdin:d.stdin||'',compile_timeout:10000,run_timeout:3000});
   }
+  if(!usePiston){
+    try{return await wandbox(path,d);}
+    catch(wandboxError){
+      try{return await piston(path,d,PUBLIC_PISTON);}
+      catch(pistonError){
+        try{return await judge0(path,d);}
+        catch{return json({message:'All code engines failed or timed out'},502);}
+      }
+    }
+  }
   try{
-    if(!usePiston)return await wandbox(path,d);
     const headers={'Accept':'application/json'};
     if(env.PISTON_TOKEN)headers.Authorization='Bearer '+env.PISTON_TOKEN;
     if(body)headers['Content-Type']='application/json';
